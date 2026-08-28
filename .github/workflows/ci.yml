@@ -51,34 +51,54 @@ jobs:
       group: deploy-cpanel
       cancel-in-progress: false
     environment: production
+    env:
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+      SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+      SSH_USER: ${{ secrets.SSH_USER }}
+      DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+      PYTHON_BIN: ${{ secrets.PYTHON_BIN }}
     steps:
+      - name: Check deploy is configured
+        id: cfg
+        run: |
+          if [ -n "$SSH_HOST" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Deploy secrets not set - skipping (see DEPLOYMENT.md)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v4
+        if: steps.cfg.outputs.ready == 'true'
 
       - name: Load SSH key
+        if: steps.cfg.outputs.ready == 'true'
         uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
 
       - name: Trust host
+        if: steps.cfg.outputs.ready == 'true'
         run: |
           mkdir -p ~/.ssh
-          ssh-keyscan -p "${{ secrets.SSH_PORT || 22 }}" -H "${{ secrets.SSH_HOST }}" >> ~/.ssh/known_hosts
+          ssh-keyscan -p "$SSH_PORT" -H "$SSH_HOST" >> ~/.ssh/known_hosts
 
       # Ship code only. The server's .env, virtualenv and DB are never touched.
       - name: Rsync to cPanel
+        if: steps.cfg.outputs.ready == 'true'
         run: |
           rsync -az --delete --checksum \
-            -e "ssh -p ${{ secrets.SSH_PORT || 22 }}" \
+            -e "ssh -p $SSH_PORT" \
             --exclude '.git' --exclude '.github' --exclude 'tests' \
             --exclude '.venv' --exclude '.env' --exclude 'dev.db' --exclude 'tmp' \
             --exclude '__pycache__' --exclude '.pytest_cache' --exclude '.ruff_cache' \
-            ./ "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}:${{ secrets.DEPLOY_PATH }}/"
+            ./ "$SSH_USER@$SSH_HOST:$DEPLOY_PATH/"
 
       - name: Migrate and restart
+        if: steps.cfg.outputs.ready == 'true'
         run: |
-          ssh -p "${{ secrets.SSH_PORT || 22 }}" \
-            "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}" \
-            "cd '${{ secrets.DEPLOY_PATH }}' && \
-             '${{ secrets.PYTHON_BIN }}' -m pip install -q -r requirements.txt && \
-             '${{ secrets.PYTHON_BIN }}' -m alembic upgrade head && \
+          ssh -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
+            "cd '$DEPLOY_PATH' && \
+             '$PYTHON_BIN' -m pip install -q -r requirements.txt && \
+             '$PYTHON_BIN' -m alembic upgrade head && \
              mkdir -p tmp && touch tmp/restart.txt"
