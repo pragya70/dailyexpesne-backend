@@ -73,7 +73,7 @@ jobs:
 
       - name: Load SSH key
         if: steps.cfg.outputs.ready == 'true'
-        uses: webfactory/ssh-agent@v0.9.0
+        uses: webfactory/ssh-agent@v0.9.1
         with:
           ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
 
@@ -83,16 +83,19 @@ jobs:
           mkdir -p ~/.ssh
           ssh-keyscan -p "$SSH_PORT" -H "$SSH_HOST" >> ~/.ssh/known_hosts
 
-      # Ship code only. The server's .env, virtualenv and DB are never touched.
-      - name: Rsync to cPanel
+      # Ship code via tar-over-ssh (shared cPanel hosts rarely have rsync).
+      # The code dirs are replaced wholesale; .env, virtualenv, tmp/ and the
+      # database on the server are never touched.
+      - name: Deploy code to cPanel
         if: steps.cfg.outputs.ready == 'true'
         run: |
-          rsync -az --delete --checksum \
-            -e "ssh -p $SSH_PORT" \
-            --exclude '.git' --exclude '.github' --exclude 'tests' \
-            --exclude '.venv' --exclude '.env' --exclude 'dev.db' --exclude 'tmp' \
-            --exclude '__pycache__' --exclude '.pytest_cache' --exclude '.ruff_cache' \
-            ./ "$SSH_USER@$SSH_HOST:$DEPLOY_PATH/"
+          tar czf - \
+            --exclude='.git' --exclude='.github' --exclude='tests' \
+            --exclude='.venv' --exclude='.env' --exclude='dev.db' --exclude='tmp' \
+            --exclude='__pycache__' --exclude='.pytest_cache' --exclude='.ruff_cache' \
+            . | ssh -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
+              "mkdir -p '$DEPLOY_PATH' && cd '$DEPLOY_PATH' && \
+               rm -rf app migrations && tar xzf -"
 
       - name: Migrate and restart
         if: steps.cfg.outputs.ready == 'true'
