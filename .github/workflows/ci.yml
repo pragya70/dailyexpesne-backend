@@ -70,7 +70,7 @@ jobs:
           rsync -az --delete --checksum \
             -e "ssh -p ${{ secrets.SSH_PORT || 22 }}" \
             --exclude '.git' --exclude '.github' --exclude 'tests' \
-            --exclude '.venv' --exclude '.env' --exclude 'dev.db' \
+            --exclude '.venv' --exclude '.env' --exclude 'dev.db' --exclude 'tmp' \
             --exclude '__pycache__' --exclude '.pytest_cache' --exclude '.ruff_cache' \
             ./ "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}:${{ secrets.DEPLOY_PATH }}/"
 
